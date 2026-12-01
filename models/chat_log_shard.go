@@ -273,8 +273,10 @@ func ensureShardIDContinuationLocked(ctx context.Context, month string) error {
 			return err
 		}
 		if !cur.Valid || cur.Int64 < next {
+			// MySQL PREPARE 不支持 DDL 内占位符（Error 1064 near '?'），值必须内插；
+			// table 为内部生成的 chat_logs_YYYYMM、next 为 int64，无注入风险
 			if err := DB.WithContext(ctx).Exec(
-				"ALTER TABLE `"+table+"` AUTO_INCREMENT = ?", next).Error; err != nil {
+				fmt.Sprintf("ALTER TABLE `%s` AUTO_INCREMENT = %d", table, next)).Error; err != nil {
 				return fmt.Errorf("set auto_increment for %s to %d: %w", table, next, err)
 			}
 		}
