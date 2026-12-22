@@ -42,7 +42,7 @@ func setupRoutingDB(t *testing.T) {
 
 func seedProvider(t *testing.T, id uint, typ string) {
 	t.Helper()
-	p := models.Provider{Name: "p" + strconv.Itoa(int(id)), Type: typ}
+	p := models.Provider{Name: "p" + strconv.Itoa(int(id)), Type: typ, Status: lo.ToPtr(true)}
 	p.ID = id
 	if err := models.DB.Create(&p).Error; err != nil {
 		t.Fatal(err)
@@ -106,6 +106,26 @@ func TestFindModelWithProvidersByLengthAndImage(t *testing.T) {
 				t.Errorf("providers = %v, want %v", providerIDs(got), tt.want)
 			}
 		})
+	}
+}
+
+func TestFindModelWithProvidersSkipsDisabledProvider(t *testing.T) {
+	setupRoutingDB(t)
+	seedProvider(t, 1, consts.StyleAnthropic)
+	p := models.Provider{Name: "disabled", Type: consts.StyleAnthropic, Status: lo.ToPtr(false)}
+	p.ID = 2
+	if err := models.DB.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	seedAssoc(t, 1, 1, 0, true, true, false)
+	seedAssoc(t, 1, 2, 0, true, true, false)
+
+	got, err := findModelWithProviders(context.Background(), 1, consts.StyleAnthropic, Before{toolCall: true, structuredOutput: true, inputTokens: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(providerIDs(got), []uint{1}) {
+		t.Errorf("providers = %v, want [1]", providerIDs(got))
 	}
 }
 

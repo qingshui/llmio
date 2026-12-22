@@ -10,6 +10,7 @@ export interface Provider {
   Console: string;
   Proxy: string;
   ErrorMatcher: string;
+  Status?: boolean | null;
 }
 
 export interface Model {
@@ -179,6 +180,13 @@ export async function updateProvider(id: number, provider: {
   return apiRequest<Provider>(`/providers/${id}`, {
     method: 'PUT',
     body: JSON.stringify(provider),
+  });
+}
+
+export async function updateProviderStatus(id: number, status: boolean): Promise<Provider> {
+  return apiRequest<Provider>(`/providers/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
   });
 }
 

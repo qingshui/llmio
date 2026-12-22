@@ -24,11 +24,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import Loading from "@/components/loading";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   getProviders,
   deleteProvider,
   getProviderTemplates,
-  getProviderModels
+  getProviderModels,
+  updateProviderStatus
 } from "@/lib/api";
 import type { Provider, ProviderTemplate, ProviderModel } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
@@ -49,6 +51,7 @@ export default function ProvidersPage() {
   const [modelsOpenId, setModelsOpenId] = useState<number | null>(null);
   const [providerModels, setProviderModels] = useState<ProviderModel[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [statusUpdating, setStatusUpdating] = useState<Record<number, boolean>>({});
 
   // 筛选条件
   const [nameFilter, setNameFilter] = useState<string>("");
@@ -133,6 +136,31 @@ export default function ProvidersPage() {
   const copyModelName = async (modelName: string) => {
     await copyText(modelName);
     toast.success(t('toast.copy_model', { name: modelName }));
+  };
+
+  const handleStatusToggle = async (provider: Provider, nextStatus: boolean) => {
+    const previousStatus = provider.Status ?? true;
+    setStatusUpdating((prev) => ({ ...prev, [provider.ID]: true }));
+    setProviders((prev) =>
+      prev.map((item) => (item.ID === provider.ID ? { ...item, Status: nextStatus } : item))
+    );
+    try {
+      const updated = await updateProviderStatus(provider.ID, nextStatus);
+      setProviders((prev) => prev.map((item) => (item.ID === provider.ID ? updated : item)));
+    } catch (err) {
+      setProviders((prev) =>
+        prev.map((item) => (item.ID === provider.ID ? { ...item, Status: previousStatus } : item))
+      );
+      const message = err instanceof Error ? err.message : String(err);
+      toast.error(t('toast.status_failed', { message }));
+      console.error(err);
+    } finally {
+      setStatusUpdating((prev) => {
+        const next = { ...prev };
+        delete next[provider.ID];
+        return next;
+      });
+    }
   };
 
   const handleDelete = async () => {
@@ -226,6 +254,7 @@ export default function ProvidersPage() {
                       <TableHead>{t('table.type')}</TableHead>
                       <TableHead>{t('table.config')}</TableHead>
                       <TableHead>{t('table.console')}</TableHead>
+                      <TableHead>{t('table.status')}</TableHead>
                       <TableHead>{t('table.actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -253,6 +282,19 @@ export default function ProvidersPage() {
                               <ExternalLink className="h-2 w-2 opacity-50" />
                             </Button>
                           )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Switch
+                              checked={provider.Status ?? true}
+                              disabled={!!statusUpdating[provider.ID]}
+                              onCheckedChange={(value) => handleStatusToggle(provider, value)}
+                              aria-label={t('table.status')}
+                            />
+                            <span className="text-xs text-muted-foreground">
+                              {(provider.Status ?? true) ? t('status.active') : t('status.inactive')}
+                            </span>
+                          </div>
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-2">
@@ -316,7 +358,13 @@ export default function ProvidersPage() {
                         <p className="text-[11px] text-muted-foreground">{t('filters.type')}: {provider.Type || t('common:unknown')}</p>
                       </div>
                     </div>
-                    <div className="flex flex-wrap justify-end gap-1.5">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <Switch
+                        checked={provider.Status ?? true}
+                        disabled={!!statusUpdating[provider.ID]}
+                        onCheckedChange={(value) => handleStatusToggle(provider, value)}
+                        aria-label={t('table.status')}
+                      />
                       <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => openEditDialog(provider)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>

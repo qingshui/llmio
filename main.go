@@ -105,6 +105,7 @@ func main() {
 		api.GET("/providers/models/:id", handler.GetProviderModels)
 		api.POST("/providers", handler.CreateProvider)
 		api.PUT("/providers/:id", handler.UpdateProvider)
+		api.PATCH("/providers/:id/status", handler.UpdateProviderStatus)
 		api.DELETE("/providers/:id", handler.DeleteProvider)
 
 		// Model management

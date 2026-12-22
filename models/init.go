@@ -47,6 +47,9 @@ func Init(ctx context.Context, path string) {
 		panic(err)
 	}
 	// 兼容性考虑
+	if _, err := gorm.G[Provider](DB).Where("status IS NULL").Update(ctx, "status", true); err != nil {
+		panic(err)
+	}
 	if _, err := gorm.G[ModelWithProvider](DB).Where("status IS NULL").Update(ctx, "status", true); err != nil {
 		panic(err)
 	}

@@ -427,9 +427,9 @@ type ProvidersWithMeta struct {
 	StickyTTL            int
 }
 
-// styleEnabledAssociations 返回已启用且 provider 类型与请求协议一致的关联基础查询。
+// styleEnabledAssociations 返回已启用且 provider 已启用、类型与请求协议一致的关联基础查询。
 func styleEnabledAssociations(style string) gorm.ChainInterface[models.ModelWithProvider] {
-	providerIDs := models.DB.Model(&models.Provider{}).Select("id").Where("type = ?", style)
+	providerIDs := models.DB.Model(&models.Provider{}).Select("id").Where("type = ?", style).Where("status = ?", true)
 	return gorm.G[models.ModelWithProvider](models.DB).
 		Where("status = ?", true).
 		Where("provider_id IN (?)", providerIDs)

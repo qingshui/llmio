@@ -24,7 +24,7 @@ func seedVisionUpstream(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	cfg := fmt.Sprintf(`{"base_url":%q,"api_key":"k","version":"2023-06-01"}`, srv.URL)
-	p := models.Provider{Name: "p1", Type: consts.StyleAnthropic, Config: cfg}
+	p := models.Provider{Name: "p1", Type: consts.StyleAnthropic, Config: cfg, Status: lo.ToPtr(true)}
 	p.ID = 1
 	if err := models.DB.Create(&p).Error; err != nil {
 		t.Fatal(err)

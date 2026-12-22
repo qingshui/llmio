@@ -73,6 +73,11 @@ type ModelProviderStatusRequest struct {
 	Status bool `json:"status"`
 }
 
+// ProviderStatusRequest represents the request body for updating provider enabled status
+type ProviderStatusRequest struct {
+	Status bool `json:"status"`
+}
+
 // SystemConfigRequest represents the request body for updating system configuration
 type SystemConfigRequest struct {
 	EnableSmartRouting  bool    `json:"enable_smart_routing"`
@@ -153,6 +158,7 @@ func CreateProvider(c *gin.Context) {
 		return
 	}
 
+	defaultStatus := true
 	provider := models.Provider{
 		Name:         req.Name,
 		Type:         req.Type,
@@ -160,6 +166,7 @@ func CreateProvider(c *gin.Context) {
 		Console:      req.Console,
 		Proxy:        req.Proxy,
 		ErrorMatcher: req.ErrorMatcher,
+		Status:       &defaultStatus,
 	}
 
 	if err := gorm.G[models.Provider](models.DB).Create(c.Request.Context(), &provider); err != nil {
@@ -218,6 +225,45 @@ func UpdateProvider(c *gin.Context) {
 	}
 
 	common.Success(c, updatedProvider)
+}
+
+// UpdateProviderStatus 切换提供商启用状态
+func UpdateProviderStatus(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.ParseUint(idStr, 10, 64)
+	if err != nil {
+		common.BadRequest(c, "Invalid ID format")
+		return
+	}
+
+	var req ProviderStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.BadRequest(c, "Invalid request body: "+err.Error())
+		return
+	}
+
+	existing, err := gorm.G[models.Provider](models.DB).Where("id = ?", id).First(c.Request.Context())
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			common.NotFound(c, "Provider not found")
+			return
+		}
+		common.InternalServerError(c, "Failed to retrieve provider: "+err.Error())
+		return
+	}
+
+	status := req.Status
+	updates := models.Provider{
+		Status: &status,
+	}
+
+	if _, err := gorm.G[models.Provider](models.DB).Where("id = ?", id).Updates(c.Request.Context(), updates); err != nil {
+		common.InternalServerError(c, "Failed to update status: "+err.Error())
+		return
+	}
+
+	existing.Status = &status
+	common.Success(c, existing)
 }
 
 // DeleteProvider 删除提供商

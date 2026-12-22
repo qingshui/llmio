@@ -18,7 +18,12 @@
     "type": "Type",
     "config": "Config",
     "console": "Console",
+    "status": "Status",
     "actions": "Actions"
+  },
+  "status": {
+    "active": "Enabled",
+    "inactive": "Disabled"
   },
   "delete_dialog": {
     "title": "Delete this provider?",
@@ -57,6 +62,7 @@
     "delete_success": "Provider {{name}} deleted successfully",
     "delete_failed": "Failed to delete provider: {{message}}",
     "copy_model": "Copied model name: {{name}}",
-    "fetch_model_failed": "Failed to fetch provider models: {{message}}"
+    "fetch_model_failed": "Failed to fetch provider models: {{message}}",
+    "status_failed": "Failed to update provider status: {{message}}"
   }
 }

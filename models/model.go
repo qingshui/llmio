@@ -16,6 +16,7 @@ type Provider struct {
 	Console      string // 控制台地址
 	Proxy        string // HTTP 代理地址
 	ErrorMatcher string // 响应体错误识别规则，多行或分号分隔 sample
+	Status       *bool  // 是否启用
 }
 
 type AnthropicConfig struct {
