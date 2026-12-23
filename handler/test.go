@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/atopos31/nsxno/react"
@@ -98,8 +99,18 @@ func ProviderTestHandler(c *gin.Context) {
 		return
 	}
 
+	testType := strings.TrimSpace(c.Query("type"))
+	if testType != "" {
+		if !models.ProviderSupportsType(chatModel.Type, testType) {
+			common.BadRequest(c, "Provider does not support type: "+testType)
+			return
+		}
+	} else if types := models.SplitProviderTypes(chatModel.Type); len(types) > 0 {
+		testType = types[0]
+	}
+
 	// Create the provider instance
-	providerInstance, err := providers.New(chatModel.Type, chatModel.Config, chatModel.Proxy)
+	providerInstance, err := providers.New(testType, chatModel.Config, chatModel.Proxy)
 	if err != nil {
 		common.BadRequest(c, "Failed to create provider: "+err.Error())
 		return
@@ -108,7 +119,7 @@ func ProviderTestHandler(c *gin.Context) {
 	// Test connectivity by fetching models
 	client := providers.GetClient(time.Second*360, chatModel.Proxy)
 	var testBody []byte
-	switch chatModel.Type {
+	switch testType {
 	case consts.StyleOpenAI:
 		testBody = []byte(testOpenAI)
 	case consts.StyleAnthropic:
@@ -170,7 +181,7 @@ func TestReactHandler(c *gin.Context) {
 		return
 	}
 
-	if chatModel.Type != consts.StyleOpenAI {
+	if !models.ProviderSupportsType(chatModel.Type, consts.StyleOpenAI) {
 		c.SSEvent("error", "该测试仅支持 OpenAI 类型")
 		return
 	}

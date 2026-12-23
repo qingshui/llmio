@@ -47,7 +47,8 @@
     "error_matcher_placeholder": "Example (one per line or semicolon-separated):\n\"status\":\"439\"\n\"status\":\"500\"\nAPI Token has expired",
     "error_matcher_hint": "Any matched sample is treated as an error. Useful for channels that return errors with HTTP 200.",
     "console_label": "Console URL",
-    "console_placeholder": "https://example.com/console"
+    "console_placeholder": "https://example.com/console",
+    "type_multi_hint": "Multiple types can be selected; Google Gemini is single-select only."
   },
   "models_dialog": {
     "title": "{{name}} Model List",

@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Form,
   FormControl,
@@ -23,7 +22,11 @@ import {
 } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import type { Provider, ProviderTemplate } from "@/lib/api";
-import type { ConfigFieldMap } from "./provider-form-utils";
+import {
+  parseProviderTypes,
+  toggleProviderType,
+  type ConfigFieldMap,
+} from "./provider-form-utils";
 import type { ProviderFormValues } from "./use-provider-form";
 
 type ProviderFormDialogProps = {
@@ -83,67 +86,66 @@ export function ProviderFormDialog({
               name="type"
               render={({ field }) => {
                 const currentValue = field.value ?? "";
-                const hasCurrentValue = providerTemplates.some(
-                  (template) => template.type === currentValue
+                const selectedTypes = parseProviderTypes(currentValue);
+                const templateTypeSet = new Set(
+                  providerTemplates.map((template) => template.type)
                 );
-                const templateOptions =
-                  !hasCurrentValue && currentValue
-                    ? [
-                      ...providerTemplates,
-                      {
-                        type: currentValue,
-                        template: "",
-                      } as ProviderTemplate,
-                    ]
-                    : providerTemplates;
+                const unknownTypes = selectedTypes.filter(
+                  (item) => !templateTypeSet.has(item)
+                );
+                const templateOptions = [
+                  ...providerTemplates,
+                  ...unknownTypes.map(
+                    (type) => ({ type, template: "" } as ProviderTemplate)
+                  ),
+                ];
 
                 return (
                   <FormItem>
                     <FormLabel>{t('form.type_label')}</FormLabel>
                     <FormControl>
-                      {providerTemplates.length === 0 ? (
+                      {templateOptions.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
                           {t('form.no_types')}
                         </p>
                       ) : (
-                        <RadioGroup
-                          value={currentValue}
-                          onValueChange={(value) => field.onChange(value)}
-                          className="flex flex-wrap gap-2"
-                        >
+                        <div className="flex flex-wrap gap-2">
                           {templateOptions.map((template) => {
-                            const radioId = `provider-type-${template.type}`;
-                            const selected = currentValue === template.type;
+                            const checkboxId = `provider-type-${template.type}`;
+                            const selected = selectedTypes.includes(template.type);
                             return (
                               <label
                                 key={template.type}
-                                htmlFor={radioId}
-                                className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${selected
+                                htmlFor={checkboxId}
+                                className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors ${selected
                                   ? "border-primary bg-primary/10"
                                   : "border-border"
                                   }`}
                               >
-                                <RadioGroupItem
-                                  id={radioId}
-                                  value={template.type}
-                                  className="sr-only"
-                                />
                                 <Checkbox
+                                  id={checkboxId}
                                   checked={selected}
-                                  aria-hidden="true"
-                                  tabIndex={-1}
-                                  className="pointer-events-none"
+                                  onCheckedChange={() =>
+                                    field.onChange(
+                                      toggleProviderType(currentValue, template.type)
+                                    )
+                                  }
                                 />
                                 <span className="select-none">{template.type}</span>
                               </label>
                             );
                           })}
-                        </RadioGroup>
+                        </div>
                       )}
                     </FormControl>
-                    {!hasCurrentValue && currentValue && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('form.type_multi_hint')}
+                    </p>
+                    {unknownTypes.length > 0 && (
                       <p className="text-xs text-muted-foreground">
-                        {t('form.type_not_in_template', { type: currentValue })}
+                        {t('form.type_not_in_template', {
+                          type: unknownTypes.join(", "),
+                        })}
                       </p>
                     )}
                     <FormMessage />

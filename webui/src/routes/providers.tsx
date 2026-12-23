@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import Loading from "@/components/loading";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import {
   getProviders,
@@ -39,7 +40,10 @@ import { ExternalLink, Pencil, Trash2, Boxes } from "lucide-react";
 import { ProviderFormDialog } from "@/routes/providers/provider-form-dialog";
 import { ProviderModelsDialog } from "@/routes/providers/provider-models-dialog";
 import { useProviderForm } from "@/routes/providers/use-provider-form";
-import { getConfigBaseUrl } from "@/routes/providers/provider-form-utils";
+import {
+  getConfigBaseUrl,
+  parseProviderTypes,
+} from "@/routes/providers/provider-form-utils";
 
 export default function ProvidersPage() {
   const { t } = useTranslation(['providers', 'common']);
@@ -263,7 +267,15 @@ export default function ProvidersPage() {
                       <TableRow key={provider.ID}>
                         <TableCell className="font-mono text-xs text-muted-foreground">{provider.ID}</TableCell>
                         <TableCell className="font-medium">{provider.Name}</TableCell>
-                        <TableCell className="text-sm">{provider.Type}</TableCell>
+                        <TableCell className="text-sm">
+                          <div className="flex flex-wrap gap-1">
+                            {parseProviderTypes(provider.Type).map((type) => (
+                              <Badge key={type} variant="secondary">
+                                {type}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
                         <TableCell className="text-xs text-muted-foreground font-mono">
                           {getConfigBaseUrl(provider.Config)}
                         </TableCell>
@@ -355,7 +367,7 @@ export default function ProvidersPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <p className="text-[11px] text-muted-foreground">ID: {provider.ID}</p>
-                        <p className="text-[11px] text-muted-foreground">{t('filters.type')}: {provider.Type || t('common:unknown')}</p>
+                        <p className="text-[11px] text-muted-foreground">{t('filters.type')}: {parseProviderTypes(provider.Type).join(", ") || t('common:unknown')}</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1.5">

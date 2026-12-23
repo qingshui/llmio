@@ -106,7 +106,8 @@ func GetProviders(c *gin.Context) {
 	}
 
 	if providerType != "" {
-		query = query.Where("type = ?", providerType)
+		cond, args := models.ProviderTypeWhere(providerType)
+		query = query.Where(cond, args...)
 	}
 
 	providers, err := query.Find(c.Request.Context())
@@ -125,17 +126,42 @@ func GetProviderModels(c *gin.Context) {
 		common.InternalServerError(c, err.Error())
 		return
 	}
-	chatModel, err := providers.New(provider.Type, provider.Config, provider.Proxy)
-	if err != nil {
-		common.InternalServerError(c, "Failed to get models: "+err.Error())
+	types := provider.Types()
+	if reqType := strings.TrimSpace(c.Query("type")); reqType != "" {
+		if !provider.SupportsType(reqType) {
+			common.BadRequest(c, "Provider does not support type: "+reqType)
+			return
+		}
+		types = []string{reqType}
+	}
+	if len(types) == 0 {
+		common.InternalServerError(c, "Failed to get models: provider type is empty")
 		return
 	}
-	models, err := chatModel.Models(c.Request.Context())
-	if err != nil {
-		common.NotFound(c, "Failed to get models: "+err.Error())
+	var (
+		lastErr        error
+		attemptedFetch bool
+	)
+	for _, t := range types {
+		chatModel, err := providers.New(t, provider.Config, provider.Proxy)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		attemptedFetch = true
+		modelList, err := chatModel.Models(c.Request.Context())
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		common.Success(c, modelList)
 		return
 	}
-	common.Success(c, models)
+	if !attemptedFetch {
+		common.InternalServerError(c, "Failed to get models: "+lastErr.Error())
+		return
+	}
+	common.NotFound(c, "Failed to get models: "+lastErr.Error())
 }
 
 // CreateProvider 创建提供商
@@ -158,10 +184,16 @@ func CreateProvider(c *gin.Context) {
 		return
 	}
 
+	normalizedType, err := models.NormalizeProviderTypes(req.Type)
+	if err != nil {
+		common.BadRequest(c, err.Error())
+		return
+	}
+
 	defaultStatus := true
 	provider := models.Provider{
 		Name:         req.Name,
-		Type:         req.Type,
+		Type:         normalizedType,
 		Config:       req.Config,
 		Console:      req.Console,
 		Proxy:        req.Proxy,
@@ -202,10 +234,16 @@ func UpdateProvider(c *gin.Context) {
 		return
 	}
 
+	normalizedType, err := models.NormalizeProviderTypes(req.Type)
+	if err != nil {
+		common.BadRequest(c, err.Error())
+		return
+	}
+
 	// Update fields
 	updates := models.Provider{
 		Name:         req.Name,
-		Type:         req.Type,
+		Type:         normalizedType,
 		Config:       req.Config,
 		Console:      req.Console,
 		Proxy:        req.Proxy,

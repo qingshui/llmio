@@ -108,7 +108,7 @@ func BalanceChat(ctx context.Context, start time.Time, style string, before Befo
 
 			provider := providerMap[modelWithProvider.ProviderID]
 
-			chatModel, err := providers.New(provider.Type, provider.Config, provider.Proxy)
+			chatModel, err := providers.New(style, provider.Config, provider.Proxy)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -429,7 +429,8 @@ type ProvidersWithMeta struct {
 
 // styleEnabledAssociations 返回已启用且 provider 已启用、类型与请求协议一致的关联基础查询。
 func styleEnabledAssociations(style string) gorm.ChainInterface[models.ModelWithProvider] {
-	providerIDs := models.DB.Model(&models.Provider{}).Select("id").Where("type = ?", style).Where("status = ?", true)
+	cond, args := models.ProviderTypeWhere(style)
+	providerIDs := models.DB.Model(&models.Provider{}).Select("id").Where(cond, args...).Where("status = ?", true)
 	return gorm.G[models.ModelWithProvider](models.DB).
 		Where("status = ?", true).
 		Where("provider_id IN (?)", providerIDs)
@@ -719,9 +720,10 @@ func ProvidersWithMetaBymodelsName(ctx context.Context, style string, before Bef
 
 	modelWithProviderMap := lo.KeyBy(modelWithProviders, func(mp models.ModelWithProvider) uint { return mp.ID })
 
+	cond, args := models.ProviderTypeWhere(style)
 	providers, err := gorm.G[models.Provider](models.DB).
 		Where("id IN ?", lo.Map(modelWithProviders, func(mp models.ModelWithProvider, _ int) uint { return mp.ProviderID })).
-		Where("type = ?", style).
+		Where(cond, args...).
 		Find(ctx)
 	if err != nil {
 		return nil, before, err

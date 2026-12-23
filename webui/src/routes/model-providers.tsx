@@ -45,8 +45,13 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import Loading from "@/components/loading";
+import {
+  parseProviderTypes,
+  providerHasType,
+} from "@/routes/providers/provider-form-utils";
 import {
   getModelProviders,
   getModelProviderStatus,
@@ -667,12 +672,16 @@ export default function ModelProvidersPage() {
   };
 
   // 获取唯一的提供商类型列表
-  const providerTypes = Array.from(new Set(providers.map(p => p.Type).filter(Boolean)));
+  const providerTypes = Array.from(
+    new Set(providers.flatMap((p) => parseProviderTypes(p.Type)))
+  );
 
   // 根据筛选条件过滤关联管理，并按权重排序
   const filteredModelProviders = modelProviders.filter((association) => {
     const provider = providers.find((p) => p.ID === association.ProviderID);
-    const matchesType = selectedProviderType === "all" || provider?.Type === selectedProviderType;
+    const matchesType =
+      selectedProviderType === "all" ||
+      providerHasType(provider?.Type, selectedProviderType);
     if (!matchesType) return false;
     if (!providerSearchTerm) return true;
 
@@ -1121,7 +1130,19 @@ export default function ModelProvidersPage() {
                           <TableCell className="max-w-[200px] truncate" title={association.ProviderModel}>
                             {association.ProviderModel}
                           </TableCell>
-                          <TableCell>{provider?.Type ?? t('common:unknown')}</TableCell>
+                          <TableCell>
+                            {provider && parseProviderTypes(provider.Type).length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {parseProviderTypes(provider.Type).map((type) => (
+                                  <Badge key={type} variant="secondary">
+                                    {type}
+                                  </Badge>
+                                ))}
+                              </div>
+                            ) : (
+                              t('common:unknown')
+                            )}
+                          </TableCell>
                           <TableCell>{provider?.Name ?? t('common:unknown')}</TableCell>
                           <TableCell>
                             <span className={association.ToolCall ? "text-green-600" : "text-red-600"}>
@@ -1235,7 +1256,7 @@ export default function ModelProvidersPage() {
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-3 text-xs">
-                      <MobileInfoItem label={t('association_table.mobile.provider_type')} value={provider?.Type ?? t('common:unknown')} />
+                      <MobileInfoItem label={t('association_table.mobile.provider_type')} value={parseProviderTypes(provider?.Type).join(", ") || t('common:unknown')} />
                       <MobileInfoItem label={t('association_table.mobile.provider_id')} value={<span className="font-mono text-xs">{provider?.ID ?? '-'}</span>} />
                       <MobileInfoItem label={t('association_table.mobile.weight')} value={association.Weight} />
                       <MobileInfoItem label={t('association_table.mobile.priority')} value={association.Priority} />

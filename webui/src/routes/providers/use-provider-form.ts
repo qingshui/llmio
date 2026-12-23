@@ -6,16 +6,32 @@ import { createProvider, updateProvider } from "@/lib/api";
 import type { Provider, ProviderTemplate } from "@/lib/api";
 import { toast } from "sonner";
 import {
+  GEMINI_PROVIDER_TYPE,
+  formatProviderTypes,
+  getTemplateInitialConfig,
+  mergeTemplateFields,
   mergeTemplateWithConfig,
   parseConfigJson,
+  parseProviderTypes,
   stringifyConfigFields,
   type ConfigFieldMap,
-  getTemplateInitialConfig,
 } from "./provider-form-utils";
 
 export const providerFormSchema = z.object({
   name: z.string().min(1, { message: "提供商名称不能为空" }),
-  type: z.string().min(1, { message: "提供商类型不能为空" }),
+  type: z
+    .string()
+    .min(1, { message: "提供商类型不能为空" })
+    .refine((val) => parseProviderTypes(val).length > 0, {
+      message: "请至少选择一个提供商类型",
+    })
+    .refine(
+      (val) => {
+        const types = parseProviderTypes(val);
+        return !types.includes(GEMINI_PROVIDER_TYPE) || types.length === 1;
+      },
+      { message: "Google Gemini 仅支持单选" }
+    ),
   config: z.string().min(1, { message: "配置不能为空" }),
   console: z.string().optional(),
   proxy: z.string().optional(),
@@ -46,7 +62,8 @@ export const useProviderForm = ({
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
   const [configFields, setConfigFields] = useState<ConfigFieldMap>({});
   const [structuredConfigEnabled, setStructuredConfigEnabled] = useState(false);
-  const configCacheRef = useRef<Record<string, ConfigFieldMap>>({});
+  const editedFieldsRef = useRef<ConfigFieldMap>({});
+  const editingConfigRef = useRef<ConfigFieldMap | null>(null);
 
   const form = useForm<ProviderFormValues>({
     resolver: zodResolver(providerFormSchema),
@@ -59,58 +76,44 @@ export const useProviderForm = ({
     if (!open) {
       setStructuredConfigEnabled(false);
       setConfigFields({});
-      configCacheRef.current = {};
+      editedFieldsRef.current = {};
+      editingConfigRef.current = null;
       return;
     }
 
-    if (!selectedProviderType) {
+    const selectedTypes = parseProviderTypes(selectedProviderType);
+    if (selectedTypes.length === 0) {
       setStructuredConfigEnabled(false);
       setConfigFields({});
       return;
     }
 
-    const template = providerTemplates.find(
-      (item) => item.type === selectedProviderType
-    );
-
-    if (!template) {
-      setStructuredConfigEnabled(false);
-      setConfigFields({});
-      return;
-    }
-
-    const templateFields = parseConfigJson(template.template);
+    const templateFields = mergeTemplateFields(providerTemplates, selectedTypes);
     if (!templateFields) {
       setStructuredConfigEnabled(false);
       setConfigFields({});
       return;
     }
 
-    let nextFields = configCacheRef.current[selectedProviderType];
+    const nextFields = editingConfigRef.current
+      ? mergeTemplateWithConfig(templateFields, editingConfigRef.current, true)
+      : { ...templateFields };
 
-    if (!nextFields && editingProvider && editingProvider.Type === selectedProviderType) {
-      const editingConfig = parseConfigJson(editingProvider.Config);
-      if (editingConfig) {
-        nextFields = mergeTemplateWithConfig(templateFields, editingConfig, true);
+    for (const [key, value] of Object.entries(editedFieldsRef.current)) {
+      if (Object.prototype.hasOwnProperty.call(nextFields, key)) {
+        nextFields[key] = value;
       }
     }
 
-    if (!nextFields) {
-      nextFields = templateFields;
-    }
-
-    configCacheRef.current[selectedProviderType] = nextFields;
     setConfigFields(nextFields);
     setStructuredConfigEnabled(true);
     form.setValue("config", stringifyConfigFields(nextFields));
   }, [open, selectedProviderType, providerTemplates, editingProvider, form]);
 
   const handleConfigFieldChange = (key: string, value: string) => {
+    editedFieldsRef.current = { ...editedFieldsRef.current, [key]: value };
     setConfigFields((prev) => {
       const updatedFields = { ...prev, [key]: value };
-      if (selectedProviderType) {
-        configCacheRef.current[selectedProviderType] = updatedFields;
-      }
       form.setValue("config", stringifyConfigFields(updatedFields), {
         shouldDirty: true,
         shouldValidate: true,
@@ -120,11 +123,12 @@ export const useProviderForm = ({
   };
 
   const openEditDialog = (provider: Provider) => {
-    configCacheRef.current = {};
+    editedFieldsRef.current = {};
+    editingConfigRef.current = parseConfigJson(provider.Config);
     setEditingProvider(provider);
     form.reset({
       name: provider.Name,
-      type: provider.Type,
+      type: formatProviderTypes(parseProviderTypes(provider.Type)),
       config: provider.Config,
       console: provider.Console || "",
       proxy: provider.Proxy || "",
@@ -134,7 +138,8 @@ export const useProviderForm = ({
   };
 
   const openCreateDialog = () => {
-    configCacheRef.current = {};
+    editedFieldsRef.current = {};
+    editingConfigRef.current = null;
 
     if (providerTemplates.length === 0) {
       toast.error("暂无可用的提供商模板");
@@ -155,11 +160,12 @@ export const useProviderForm = ({
   };
 
   const submit = async (values: ProviderFormValues) => {
+    const normalizedType = formatProviderTypes(parseProviderTypes(values.type));
     try {
       if (editingProvider) {
         await updateProvider(editingProvider.ID, {
           name: values.name,
-          type: values.type,
+          type: normalizedType,
           config: values.config,
           console: values.console || "",
           proxy: values.proxy || "",
@@ -170,7 +176,7 @@ export const useProviderForm = ({
       } else {
         await createProvider({
           name: values.name,
-          type: values.type,
+          type: normalizedType,
           config: values.config,
           console: values.console || "",
           proxy: values.proxy || "",
