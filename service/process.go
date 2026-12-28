@@ -194,8 +194,15 @@ func ProcesserAnthropic(ctx context.Context, pr io.Reader, stream bool, start ti
 	// 流式响应必须以 message_stop 结束；缺失说明上游流被中途掐断
 	// （例如代理层淘汰慢消费者），需按失败记录，不能默默记成 success + 0 tokens。
 	var sawMessageStop bool
-	for chunk, chunkSize := range ScannerToken(scanner) {
-		size += chunkSize
+	var streamErr error
+	for scanner.Scan() {
+		chunk := scanner.Text()
+		if chunk == "" {
+			// SSE 空行标志一个事件结束，重置 event 避免跨事件串台
+			event = ""
+			continue
+		}
+		size += len(scanner.Bytes())
 		once.Do(func() {
 			firstChunkTime = time.Since(start)
 		})
@@ -204,19 +211,31 @@ func ProcesserAnthropic(ctx context.Context, pr io.Reader, stream bool, start ti
 			usageStr = gjson.Get(chunk, "usage").String()
 			break
 		}
-
-		if after, ok := strings.CutPrefix(chunk, "event: "); ok {
-			event = after
+		if strings.HasPrefix(chunk, ":") {
 			continue
 		}
 
-		after, ok := strings.CutPrefix(chunk, "data: ")
+		// SSE 规范中冒号后的单个空格可选，同时兼容尾随空白
+		if after, ok := strings.CutPrefix(chunk, "event:"); ok {
+			event = strings.TrimSpace(after)
+			continue
+		}
+
+		after, ok := strings.CutPrefix(chunk, "data:")
 		if !ok {
+			continue
+		}
+		after = strings.TrimPrefix(after, " ")
+		if after == "" {
 			continue
 		}
 
 		output.OfStringArray = append(output.OfStringArray, after)
-		switch event {
+		evType := event
+		if evType == "" {
+			evType = gjson.Get(after, "type").String()
+		}
+		switch evType {
 		case "message_start":
 			// message_start 的 usage 在 message.usage 里，含 input_tokens
 			startUsageStr = gjson.Get(after, "message.usage").String()
@@ -225,14 +244,16 @@ func ProcesserAnthropic(ctx context.Context, pr io.Reader, stream bool, start ti
 		case "message_stop":
 			sawMessageStop = true
 		case "error":
-			return nil, nil, fmt.Errorf("anthropic stream error: %s", gjson.Get(after, "error").String())
+			// 记录错误但继续读至 EOF，避免提前关闭 io.Pipe 截断发给客户端的响应，
+			// 并保留已统计的 size/usage 指标。
+			errDetail := gjson.Get(after, "error").String()
+			if errDetail == "" {
+				errDetail = after
+			}
+			if streamErr == nil {
+				streamErr = fmt.Errorf("anthropic stream error: %s", errDetail)
+			}
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, nil, err
-	}
-	if stream && !sawMessageStop {
-		return nil, nil, errors.New("anthropic stream ended before message_stop (incomplete response)")
 	}
 
 	// 合并 message_start 与 message_delta 的 usage：input 来自前者，output 来自后者
@@ -258,13 +279,16 @@ func ProcesserAnthropic(ctx context.Context, pr io.Reader, stream bool, start ti
 	usage := []byte(usageStr)
 	if json.Valid(usage) {
 		if err := json.Unmarshal(usage, &anthropicUsage); err != nil {
-			return nil, nil, err
+			return nil, &output, err
 		}
 	}
 
 	chunkTime := time.Since(start) - firstChunkTime
-
-	return &models.ChatLog{
+	var tps float64
+	if elapsed := time.Since(start).Seconds(); elapsed > 0 {
+		tps = float64(anthropicUsage.OutputTokens) / elapsed
+	}
+	chatLog := &models.ChatLog{
 		FirstChunkTime: firstChunkTime,
 		ChunkTime:      chunkTime,
 		Usage: models.Usage{
@@ -275,9 +299,20 @@ func ProcesserAnthropic(ctx context.Context, pr io.Reader, stream bool, start ti
 				CachedTokens: anthropicUsage.CacheReadInputTokens,
 			},
 		},
-		Tps:  float64(anthropicUsage.OutputTokens) / time.Since(start).Seconds(),
+		Tps:  tps,
 		Size: size,
-	}, &output, nil
+	}
+
+	if err := scanner.Err(); err != nil {
+		return chatLog, &output, err
+	}
+	if streamErr != nil {
+		return chatLog, &output, streamErr
+	}
+	if stream && !sawMessageStop {
+		return chatLog, &output, errors.New("anthropic stream ended before message_stop (incomplete response)")
+	}
+	return chatLog, &output, nil
 }
 
 func ProcesserGemini(ctx context.Context, pr io.Reader, stream bool, start time.Time) (*models.ChatLog, *models.OutputUnion, error) {
