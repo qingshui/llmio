@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"iter"
 	"strings"
@@ -190,6 +191,9 @@ func ProcesserAnthropic(ctx context.Context, pr io.Reader, stream bool, start ti
 	scanner := bufio.NewScanner(pr)
 	scanner.Buffer(make([]byte, 0, InitScannerBufferSize), MaxScannerBufferSize)
 	var event string
+	// 流式响应必须以 message_stop 结束；缺失说明上游流被中途掐断
+	// （例如代理层淘汰慢消费者），需按失败记录，不能默默记成 success + 0 tokens。
+	var sawMessageStop bool
 	for chunk, chunkSize := range ScannerToken(scanner) {
 		size += chunkSize
 		once.Do(func() {
@@ -218,10 +222,17 @@ func ProcesserAnthropic(ctx context.Context, pr io.Reader, stream bool, start ti
 			startUsageStr = gjson.Get(after, "message.usage").String()
 		case "message_delta":
 			deltaUsageStr = gjson.Get(after, "usage").String()
+		case "message_stop":
+			sawMessageStop = true
+		case "error":
+			return nil, nil, fmt.Errorf("anthropic stream error: %s", gjson.Get(after, "error").String())
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, nil, err
+	}
+	if stream && !sawMessageStop {
+		return nil, nil, errors.New("anthropic stream ended before message_stop (incomplete response)")
 	}
 
 	// 合并 message_start 与 message_delta 的 usage：input 来自前者，output 来自后者
