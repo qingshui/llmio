@@ -324,38 +324,62 @@ func RecordRetryLog(ctx context.Context, retryLog chan models.ChatLog) {
 }
 
 func RecordLog(ctx context.Context, reqStart time.Time, reader io.ReadCloser, processer Processer, logId uint, before Before, ioLog bool, debug bool) {
-	recordFunc := func() error {
-		defer reader.Close()
-		if ioLog {
-			if err := AppendChatIOInput(logId, string(before.raw), time.Now()); err != nil {
-				return err
-			}
+	// Always drain reader before closing so an early error return in processer
+	// never closes the io.PipeReader mid-response and triggers io.ErrClosedPipe
+	// in chatHandler's io.Copy (which would truncate the downstream stream).
+	var closed bool
+	drainAndClose := func() {
+		if closed {
+			return
 		}
-		var procReader io.Reader = reader
-		if debug && before.Stream {
-			procReader = newDebugStreamRecorder(reader, logId, reqStart)
-		}
-		log, output, err := processer(ctx, procReader, before.Stream, reqStart)
-		if err != nil {
-			return err
-		}
-		log.Status = consts.StatusSuccess
-		if _, err := updateChatLogByID(ctx, logId, *log); err != nil {
-			return err
-		}
-		if ioLog {
-			if err := AppendChatIOOutput(logId, *output, time.Now()); err != nil {
-				return err
-			}
-		}
-		return nil
+		closed = true
+		_, _ = io.Copy(io.Discard, reader)
+		_ = reader.Close()
 	}
-	if err := recordFunc(); err != nil {
-		if _, err := updateChatLogByID(ctx, logId, models.ChatLog{
+	defer drainAndClose()
+
+	var procReader io.Reader = reader
+	if debug && before.Stream {
+		procReader = newDebugStreamRecorder(reader, logId, reqStart)
+	}
+	chatLog, output, err := processer(ctx, procReader, before.Stream, reqStart)
+	// Drain immediately once processer finishes so subsequent disk/DB I/O
+	// (especially large AppendChatIOInput writes) never back-pressures io.Copy.
+	drainAndClose()
+
+	if ioLog {
+		if ioErr := AppendChatIOInput(logId, string(before.raw), time.Now()); ioErr != nil {
+			slog.Error("append chat io input error", "logId", logId, "error", ioErr)
+		}
+	}
+	if err != nil {
+		errUpdate := models.ChatLog{
 			Status: consts.StatusError,
 			Error:  err.Error(),
-		}); err != nil {
-			slog.Error("record log error", "error", err)
+		}
+		if chatLog != nil {
+			errUpdate = *chatLog
+			errUpdate.Status = consts.StatusError
+			errUpdate.Error = err.Error()
+		}
+		if _, uerr := updateChatLogByID(ctx, logId, errUpdate); uerr != nil {
+			slog.Error("record log error", "error", uerr)
+		}
+		if ioLog && output != nil && (output.OfString != "" || len(output.OfStringArray) > 0) {
+			if ioErr := AppendChatIOOutput(logId, *output, time.Now()); ioErr != nil {
+				slog.Error("append chat io output error", "logId", logId, "error", ioErr)
+			}
+		}
+		return
+	}
+	chatLog.Status = consts.StatusSuccess
+	if _, uerr := updateChatLogByID(ctx, logId, *chatLog); uerr != nil {
+		slog.Error("record log error", "error", uerr)
+		return
+	}
+	if ioLog && output != nil {
+		if ioErr := AppendChatIOOutput(logId, *output, time.Now()); ioErr != nil {
+			slog.Error("append chat io output error", "logId", logId, "error", ioErr)
 		}
 	}
 }
