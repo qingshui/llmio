@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { FieldArrayWithId, UseFormReturn } from "react-hook-form";
 import {
@@ -38,6 +38,14 @@ type ModelProviderFormDialogProps = {
   sortProviderModels: (providerId: number, query: string) => ProviderModel[];
   loadProviderModels: (providerId: number, force?: boolean) => Promise<void>;
 };
+
+// Radix Select trigger 的 type-ahead 会在聚焦时把单字符按键当成首字母搜索并静默切换选中项，
+// 这里拦截可打印字符，避免在弹窗里误打字就把「模型/提供商」改掉
+function blockSelectTypeahead(event: KeyboardEvent<HTMLButtonElement>) {
+  if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1 && event.key !== " ") {
+    event.preventDefault();
+  }
+}
 
 function PriceInput({ value, onChange, onBlur, name }: {
   value: number;
@@ -125,7 +133,7 @@ export function ModelProviderFormDialog({
                         disabled={!!editingAssociation}
                       >
                         <FormControl>
-                          <SelectTrigger className="form-select w-full">
+                          <SelectTrigger className="form-select w-full" onKeyDown={blockSelectTypeahead}>
                               <SelectValue placeholder={t('association_form.model_placeholder')} />
                           </SelectTrigger>
                         </FormControl>
@@ -157,7 +165,7 @@ export function ModelProviderFormDialog({
                         }}
                       >
                         <FormControl>
-                          <SelectTrigger className="form-select w-full">
+                          <SelectTrigger className="form-select w-full" onKeyDown={blockSelectTypeahead}>
                               <SelectValue placeholder={t('association_form.provider_placeholder')} />
                           </SelectTrigger>
                         </FormControl>
